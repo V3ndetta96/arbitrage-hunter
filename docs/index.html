@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arbitrage Hunter · diferencias de funding entre exchanges</title>
+<meta name="description" content="Herramienta gratuita y de código abierto para encontrar diferencias de funding entre exchanges de perpetuos, con costos de ejecución reales.">
+<script>
+  // Aplicar el tema guardado antes de dibujar, para que no parpadee
+  try { var t = localStorage.getItem('ah_tema'); if (t === 'claro' || t === 'oscuro') document.documentElement.dataset.tema = t; } catch (e) {}
+</script>
+<link rel="stylesheet" href="estilos.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%2213%22 fill=%22none%22 stroke=%22%230f6e66%22 stroke-width=%223%22/%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%225%22 fill=%22%230f6e66%22/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="cabecera">
+  <div class="marca">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="16" cy="16" r="6" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M16 1v8M16 23v8M1 16h8M23 16h8" stroke="currentColor" stroke-width="2.5"/></svg>
+    <div>
+      <h1>Arbitrage Hunter</h1>
+      <p class="sub">Diferencias de funding entre exchanges de perpetuos, con el costo real de entrar y salir</p>
+    </div>
+  </div>
+  <div class="cabecera-der">
+    <div class="tema" role="group" aria-label="Tema de colores">
+      <button type="button" data-tema="auto" title="Seguir el modo del sistema">Automático</button>
+      <button type="button" data-tema="claro">Claro</button>
+      <button type="button" data-tema="oscuro">Oscuro</button>
+    </div>
+    <div class="estado-global" id="estado-global">Cargando datos…</div>
+  </div>
+</header>
+
+<main>
+  <section class="controles" aria-label="Filtros">
+    <label>Monto por pata (USD)
+      <select id="f-monto"></select>
+    </label>
+    <label>Días que pensás mantenerla
+      <select id="f-plazo">
+        <option value="1">1 día</option>
+        <option value="3">3 días</option>
+        <option value="7" selected>7 días</option>
+        <option value="14">14 días</option>
+        <option value="30">30 días</option>
+      </select>
+    </label>
+    <label>Volumen mínimo 24 h (en cada exchange)
+      <select id="f-vol">
+        <option value="0">Sin mínimo</option>
+        <option value="100000">100 mil USD</option>
+        <option value="1000000" selected>1 millón USD</option>
+        <option value="10000000">10 millones USD</option>
+      </select>
+    </label>
+    <label>Estabilidad mínima 7 d
+      <select id="f-estab">
+        <option value="0" selected>Cualquiera</option>
+        <option value="0.6">60 %</option>
+        <option value="0.8">80 %</option>
+        <option value="0.9">90 %</option>
+      </select>
+    </label>
+    <label>Buscar moneda
+      <input id="f-buscar" type="search" placeholder="BTC, PEPE…" autocomplete="off">
+    </label>
+    <label class="chk"><input id="f-solodex" type="checkbox"> Solo DEX</label>
+  </section>
+
+  <section class="chips" id="chips-exchanges" aria-label="Exchanges incluidos"></section>
+
+  <section class="tabla-caja">
+    <div class="tabla-cabeza">
+      <h2>Oportunidades</h2>
+      <span class="nota" id="nota-tabla"></span>
+    </div>
+    <div class="tabla-scroll">
+      <table id="tabla">
+        <thead>
+          <tr>
+            <th data-orden="m">Moneda</th>
+            <th>Corto en</th>
+            <th>Largo en</th>
+            <th class="n" data-orden="apr" title="Diferencia de funding ahora, llevada a un año">Dif. anual ahora</th>
+            <th class="n" data-orden="a7" title="Promedio de la diferencia en los últimos 7 días, en la misma dirección">Prom. 7 d</th>
+            <th class="n" data-orden="e7" title="% de horas de los últimos 7 días en que la diferencia estuvo a favor">Estab. 7 d</th>
+            <th class="n" data-orden="a30">Prom. 30 d</th>
+            <th class="n" data-orden="costo" title="Comisiones de las 4 operaciones + deslizamiento en el libro para tu monto">Costo ida y vuelta</th>
+            <th class="n" data-orden="neto" title="Diferencia (prom. 7 d si hay datos, si no la actual) menos el costo repartido en los días elegidos">Neto anual</th>
+            <th class="n" data-orden="horas" title="Horas de funding necesarias para pagar el costo de entrar y salir">Horas p/ cubrir</th>
+            <th class="n" data-orden="dp" title="Diferencia de precio entre los dos exchanges (positivo: el corto está más caro, te favorece al entrar)">Dif. precio</th>
+            <th class="n" data-orden="v">Vol. mín 24 h</th>
+          </tr>
+        </thead>
+        <tbody id="cuerpo"></tbody>
+      </table>
+    </div>
+    <p class="vacio" id="vacio" hidden>No hay oportunidades con estos filtros.</p>
+  </section>
+
+  <section class="detalle" id="detalle" hidden>
+    <div class="detalle-cabeza">
+      <h2 id="det-titulo"></h2>
+      <button type="button" class="cerrar" id="det-cerrar" aria-label="Cerrar detalle">✕</button>
+    </div>
+    <div class="det-grid">
+      <div>
+        <h3>Diferencia de funding, últimos 30 días</h3>
+        <div class="grafico" id="det-grafico"></div>
+        <p class="nota" id="det-nota-grafico"></p>
+      </div>
+      <div>
+        <h3>Costo estimado para tu monto</h3>
+        <table class="mini" id="det-costos"></table>
+        <h3>Esta moneda en todos los exchanges</h3>
+        <table class="mini" id="det-tasas"></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="estado-ex">
+    <details id="panel-ex">
+      <summary>Estado de cada exchange y comisiones supuestas</summary>
+      <p class="nota">Las comisiones son las tarifas base publicadas para cuentas sin descuento. Si las tuyas son otras, cambialas acá: se guardan solo en tu navegador.</p>
+      <table class="mini" id="tabla-ex"></table>
+    </details>
+  </section>
+
+  <section class="ayuda">
+    <details>
+      <summary>Cómo leer esto y qué riesgos tiene</summary>
+      <div class="ayuda-texto">
+        <p><b>La idea.</b> Si una moneda paga funding distinto en dos exchanges, abrís un corto donde el funding es más alto y un largo del mismo tamaño donde es más bajo. El precio te afecta poco porque una posición compensa a la otra, y cobrás la diferencia de funding mientras dure.</p>
+        <p><b>Dif. anual ahora</b> es la diferencia de este momento llevada a un año. Cambia todo el tiempo, por eso importan más el <b>promedio de 7 y 30 días</b> y la <b>estabilidad</b> (qué porcentaje de las horas la diferencia estuvo a favor en la misma dirección).</p>
+        <p><b>Costo ida y vuelta</b> suma las comisiones de las cuatro operaciones (abrir y cerrar en los dos exchanges) y el deslizamiento de recorrer el libro de órdenes con tu monto. <b>Neto anual</b> descuenta ese costo repartido en los días que pensás mantener la posición. <b>Horas p/ cubrir</b> es cuánto funding necesitás cobrar solo para pagar la entrada y la salida.</p>
+        <p><b>Riesgos que no desaparecen:</b></p>
+        <ul>
+          <li><b>Liquidación de una pata.</b> Los márgenes de los dos exchanges no se comparten. Si el precio se mueve fuerte, la pata perdedora puede liquidarse aunque la otra gane lo mismo. Usá poco apalancamiento y vigilá las dos patas.</li>
+          <li><b>El funding cambia o se da vuelta.</b> Una diferencia alta suele durar poco. Si no dura lo suficiente, no cubrís los costos.</li>
+          <li><b>Diferencia de precio entre exchanges</b> al entrar y al salir, que puede comerse horas de funding.</li>
+          <li><b>Riesgo de plataforma:</b> fallas, hackeos, oráculos, auto-desapalancamiento, retiros pausados.</li>
+        </ul>
+        <p>Los datos vienen de las API públicas de cada exchange y pueden tener errores o atrasos. <b>Esto no es consejo financiero.</b></p>
+      </div>
+    </details>
+  </section>
+</main>
+
+<section class="donar" id="donar" hidden>
+  <h2>Apoyar el proyecto</h2>
+  <p class="nota">Arbitrage Hunter es gratis y de código abierto. Si te sirve y querés ayudar a mantenerlo, podés donar a estas direcciones. Es totalmente voluntario.</p>
+  <div class="donar-lista" id="donar-lista"></div>
+</section>
+
+<footer class="pie">
+  <span id="pie-fuente"></span>
+  <span>Herramienta gratuita de la comunidad · <a id="pie-repo" href="#" rel="noopener">código abierto</a><span id="pie-donar" hidden> · <a href="#donar">apoyar el proyecto</a></span></span>
+</footer>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

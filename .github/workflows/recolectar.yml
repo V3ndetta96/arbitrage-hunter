@@ -1,0 +1,57 @@
+name: Recolectar funding
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # cada 10 minutos (GitHub puede atrasarlo unos minutos)
+  workflow_dispatch:          # botón "Run workflow" para correrlo a mano
+
+permissions:
+  contents: write             # necesario para guardar los datos en la rama "datos"
+
+concurrency:
+  group: recolectar
+  cancel-in-progress: false
+
+jobs:
+  recolectar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      - name: Preparar la rama de datos
+        run: |
+          if git ls-remote --exit-code --heads origin datos >/dev/null 2>&1; then
+            git fetch --depth=1 origin datos:datos
+            git worktree add datos datos
+          else
+            git worktree add --detach datos
+            cd datos
+            git checkout --orphan datos
+            git rm -rfq . || true
+          fi
+
+      - name: Leer exchanges y calcular
+        run: python -m recolector --datos datos
+
+      - name: Guardar datos
+        run: |
+          cd datos
+          git add -A
+          git config user.name "arbitrage-hunter"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Se reemplaza siempre el único commit de la rama para que el repositorio no crezca
+          if git rev-parse -q --verify HEAD >/dev/null; then
+            git commit -q --amend -m "datos $(date -u +%Y-%m-%dT%H:%MZ)"
+          else
+            git commit -q -m "datos $(date -u +%Y-%m-%dT%H:%MZ)"
+          fi
+          git push -f origin HEAD:datos
