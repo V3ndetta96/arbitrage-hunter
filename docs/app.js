@@ -78,6 +78,7 @@
     return '../datos';
   }
   function repoUrl() {
+    if (window.AH_REPO) return window.AH_REPO;
     const host = location.hostname;
     if (!host.endsWith('.github.io')) return null;
     const dueno = host.split('.')[0];
