@@ -247,22 +247,31 @@ class FuenteGrvt(FuenteCcxt):
 class FuenteEdgex:
     """edgeX: API pública propia (no está en ccxt). Experimental."""
 
-    BASE = "https://pro.edgex.exchange"
+    # Dominio de producción de la API v2 según la documentación de edgeX;
+    # el resto quedan como respaldo.
+    BASES = [
+        ("https://edgex-prod-v2.edgex.exchange", "v2"),
+        ("https://edgex-prod-v2.edgex.exchange", "v1"),
+        ("https://pro.edgex.exchange", "v1"),
+    ]
 
     def __init__(self, clave, cfg):
         self.clave, self.cfg = clave, cfg
         self.contratos = {}
+        self.base_ok = None
 
     def _get(self, ruta):
         ultimo_error = None
-        for version in ("v1", "v2"):
+        opciones = [self.base_ok] if self.base_ok else self.BASES
+        for base, version in opciones:
             try:
-                r = http_json(f"{self.BASE}/api/{version}/public/{ruta}", timeout=config.TIMEOUT_MS / 1000)
+                r = http_json(f"{base}/api/{version}/public/{ruta}", timeout=config.TIMEOUT_MS / 1000)
                 if str(r.get("code", "SUCCESS")).upper() == "SUCCESS":
+                    self.base_ok = (base, version)
                     return r.get("data")
                 ultimo_error = RuntimeError(f"edgeX respondió {r.get('code')}: {r.get('msg') or r.get('errorParam')}")
             except Exception as e:  # noqa: BLE001
-                ultimo_error = e
+                ultimo_error = RuntimeError(f"{base} {version}: {type(e).__name__}: {e}")
         raise ultimo_error
 
     def mercados(self):
