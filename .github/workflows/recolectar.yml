@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write             # necesario para guardar los datos en la rama "datos"
+  actions: write              # necesario para lanzar la corrida siguiente
 
 concurrency:
   group: recolectar
@@ -66,3 +67,22 @@ jobs:
               if [ "$espera" -gt 0 ]; then sleep "$espera"; fi
             fi
           done
+
+      - name: Lanzar la corrida siguiente
+        # GitHub les da muy poca prioridad a las tareas programadas de cuentas y repositorios
+        # nuevos, y a veces no las dispara nunca. Por eso cada corrida lanza la siguiente,
+        # salvo que ya haya otra en cola o en curso (así nunca hay dos cadenas en paralelo).
+        # Si una corrida falla, no lanza la siguiente: la cadena se corta y queda el horario
+        # programado o el botón "Run workflow" para retomarla.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          otras=$(gh run list --workflow recolectar.yml --limit 20 --json databaseId,status \
+            -q '[.[] | select(.databaseId != ${{ github.run_id }}) | select(.status == "queued" or .status == "in_progress" or .status == "waiting" or .status == "pending" or .status == "requested")] | length')
+          if [ "$otras" = "0" ]; then
+            gh workflow run recolectar.yml --ref "${{ github.ref_name }}"
+            echo "Próxima corrida lanzada"
+          else
+            echo "Ya hay $otras corrida(s) en cola o en curso; no se lanza otra"
+          fi
