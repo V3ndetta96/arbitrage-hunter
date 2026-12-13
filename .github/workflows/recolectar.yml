@@ -15,7 +15,7 @@ concurrency:
 jobs:
   recolectar:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
 
@@ -39,19 +39,30 @@ jobs:
             git rm -rfq . || true
           fi
 
-      - name: Leer exchanges y calcular
-        run: python -m recolector --datos datos
-
-      - name: Guardar datos
+      - name: Leer, calcular y guardar (5 veces, cada 10 minutos)
+        # GitHub atrasa o saltea a menudo las tareas programadas. Para no depender de eso,
+        # cada corrida hace 5 actualizaciones seguidas (unos 45 minutos). Si mientras tanto
+        # llega otra corrida programada, espera en la cola y sigue cuando esta termina.
         run: |
-          cd datos
-          git add -A
-          git config user.name "arbitrage-hunter"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # Se reemplaza siempre el único commit de la rama para que el repositorio no crezca
-          if git rev-parse -q --verify HEAD >/dev/null; then
-            git commit -q --amend -m "datos $(date -u +%Y-%m-%dT%H:%MZ)"
-          else
-            git commit -q -m "datos $(date -u +%Y-%m-%dT%H:%MZ)"
-          fi
-          git push -f origin HEAD:datos
+          git config --global user.name "arbitrage-hunter"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3 4 5; do
+            inicio=$(date +%s)
+            echo "::group::Actualización $i de 5"
+            python -m recolector --datos datos || echo "La corrida $i falló; se sigue con la próxima"
+            (
+              cd datos
+              git add -A
+              if git rev-parse -q --verify HEAD >/dev/null; then
+                git commit -q --amend -m "datos $(date -u +%Y-%m-%dT%H:%MZ)"
+              else
+                git commit -q -m "datos $(date -u +%Y-%m-%dT%H:%MZ)"
+              fi
+              git push -f origin HEAD:datos
+            ) || echo "No se pudieron guardar los datos en la corrida $i"
+            echo "::endgroup::"
+            if [ "$i" -lt 5 ]; then
+              espera=$(( 600 - ($(date +%s) - inicio) ))
+              if [ "$espera" -gt 0 ]; then sleep "$espera"; fi
+            fi
+          done
