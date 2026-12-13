@@ -2,7 +2,7 @@ name: Recolectar funding
 
 on:
   schedule:
-    - cron: "*/10 * * * *"   # cada 10 minutos (GitHub puede atrasarlo unos minutos)
+    - cron: "3,13,23,33,43,53 * * * *"   # cada 10 minutos, lejos de las horas en punto (GitHub puede atrasarlo)
   workflow_dispatch:          # botón "Run workflow" para correrlo a mano
 
 permissions:
