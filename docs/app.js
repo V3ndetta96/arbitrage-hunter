@@ -15,6 +15,7 @@
     excluidos: new Set(leerLocal('ah_excluidos', [])),
     comisiones: leerLocal('ah_comisiones', {}),
     sel: null, hist: {},
+    rangoDias: [7, 15, 30].includes(leerLocal('ah_rango', 30)) ? leerLocal('ah_rango', 30) : 30,
   };
 
   // ---------------- utilidades ----------------
@@ -108,7 +109,7 @@
         return a + (b - a) * (monto - montos[i - 1]) / (montos[i] - montos[i - 1]);
       }
     }
-    return null;
+    return undefined;  // monto más grande que el máximo medido: sin dato del libro
   }
   function costo(f, monto) {
     const libros = est.datos.libros || {};
@@ -135,10 +136,15 @@
   // ---------------- tabla ----------------
   function filtros() {
     return {
-      monto: +$('#f-monto').value, plazo: +$('#f-plazo').value, vol: +$('#f-vol').value,
+      monto: montoElegido(), plazo: +$('#f-plazo').value, vol: +$('#f-vol').value,
       estab: +$('#f-estab').value, buscar: $('#f-buscar').value.trim().toUpperCase(),
       soloDex: $('#f-solodex').checked,
     };
+  }
+  function montoElegido() {
+    if ($('#f-monto').value !== 'otro') return +$('#f-monto').value;
+    const v = parseFloat($('#f-monto-otro').value);
+    return isFinite(v) && v > 0 ? v : 1000;
   }
   function filasVisibles() {
     const F = filtros();
@@ -177,7 +183,7 @@
     for (const f of filas.slice(0, MAX_FILAS)) {
       const costoTxt = pct(f.costo, 2);
       const tdCosto = celdaNum(costoTxt);
-      if (f.k.sinLibro) tdCosto.append(el('span', { class: 'sinlibro', title: 'Sin libro de órdenes reciente: solo comisiones', text: '*' }));
+      if (f.k.sinLibro) tdCosto.append(el('span', { class: 'sinlibro', title: 'Sin libro de órdenes medido para este monto: solo comisiones', text: '*' }));
       if (f.k.insuficiente) tdCosto.append(el('span', { class: 'sinlibro', title: 'El libro no alcanza para este monto', text: '!' }));
       const tr = el('tr', { onclick: () => abrirDetalle(f), class: est.sel && est.sel.m === f.m && est.sel.c === f.c && est.sel.l === f.l ? 'sel' : null },
         el('td', {}, el('b', { text: f.m })),
@@ -196,7 +202,7 @@
     }
     $('#vacio').hidden = filas.length > 0;
     const F = filtros();
-    $('#nota-tabla').textContent = `${filas.length} pares${filas.length > MAX_FILAS ? ` (se muestran los primeros ${MAX_FILAS})` : ''} · costos para ${usd(F.monto)} USD por pata, neto repartido en ${F.plazo} día${F.plazo > 1 ? 's' : ''} · * sin libro reciente, solo comisiones · ! el libro no alcanza para el monto`;
+    $('#nota-tabla').textContent = `${filas.length} pares${filas.length > MAX_FILAS ? ` (se muestran los primeros ${MAX_FILAS})` : ''} · costos para ${usd(F.monto)} USD por pata, neto repartido en ${F.plazo} día${F.plazo > 1 ? 's' : ''} · * sin libro medido para ese monto, solo comisiones · ! el libro no alcanza para el monto`;
     for (const th of document.querySelectorAll('#tabla th[data-orden]')) {
       th.classList.toggle('activo', th.dataset.orden === est.orden.col);
       th.classList.toggle('asc', th.dataset.orden === est.orden.col && est.orden.asc);
@@ -234,7 +240,7 @@
     const k = f.k;
     const lado = (lib, l) => {
       const s = deslizamiento(lib, l, F.monto);
-      return s === undefined ? 'sin libro' : (s === null ? 'no alcanza' : pct(s, 3));
+      return s === undefined ? 'sin medir' : (s === null ? 'no alcanza' : pct(s, 3));
     };
     const filas = [
       ['Comisiones (4 operaciones)', pct(k.comisiones, 3)],
@@ -246,7 +252,7 @@
     const t = $('#det-costos');
     t.replaceChildren(el('tr', {}, el('th', { text: 'Concepto' }), el('th', { class: 'n', text: '% del monto' })));
     for (const [a, b] of filas) t.append(el('tr', {}, el('td', { text: a }), el('td', { class: 'n', text: b })));
-    t.append(el('tr', { class: 'total' }, el('td', { text: `Total ida y vuelta (${usd(F.monto * k.total)} USD)` }), el('td', { class: 'n', text: pct(k.total, 3) })));
+    t.append(el('tr', { class: 'total' }, el('td', { text: `Total ida y vuelta (${NF[2].format(F.monto * k.total)} USD)` }), el('td', { class: 'n', text: pct(k.total, 3) })));
     t.append(el('tr', {}, el('td', { text: f.usa7 ? 'Diferencia usada (promedio 7 d)' : 'Diferencia usada (actual: falta historial)' }), el('td', { class: 'n', text: pct(f.base, 1) + ' anual' })));
     t.append(el('tr', {}, el('td', { text: 'Funding que cobrarías por día con tu monto' }), el('td', { class: 'n', text: NF[2].format(F.monto * f.base / 365) + ' USD' })));
     t.append(el('tr', {}, el('td', { text: 'Horas para cubrir el costo' }), el('td', { class: 'n', text: isFinite(f.horas) ? NF[0].format(f.horas) : '—' })));
@@ -278,7 +284,10 @@
     return out;
   }
   function dibujarGrafico(caja, f, dc, dl) {
-    const hasta = est.datos.hora + 1, desde = hasta - 720;
+    const dias = est.rangoDias;
+    const hasta = est.datos.hora + 1, desde = hasta - dias * 24;
+    $('#det-titulo-grafico').textContent = `Diferencia de funding, últimos ${dias} días`;
+    marcarRango();
     const sc = serie(dc, desde, hasta), sl = serie(dl, desde, hasta);
     const dif = sc.map((v, i) => (v === null || sl[i] === null ? null : v - sl[i]));
     const hay = dif.filter((v) => v !== null).length;
@@ -286,7 +295,7 @@
       caja.replaceChildren(el('p', { class: 'nota', text: 'Todavía no hay historial para este par. Se completa con cada actualización y con el relleno automático.' }));
       return;
     }
-    $('#det-nota-grafico').textContent = `${hay} horas con datos de ambos exchanges en los últimos 30 días. Valores anualizados.`;
+    $('#det-nota-grafico').textContent = `${hay} horas con datos de ambos exchanges en los últimos ${dias} días. Valores anualizados.`;
     const ancho = Math.max(300, caja.clientWidth || 600), alto = 240;
     const m = { t: 10, r: 12, b: 26, l: 56 };
     const iw = ancho - m.l - m.r, ih = alto - m.t - m.b;
@@ -312,9 +321,10 @@
       t.textContent = pct(Math.abs(v) < paso / 1000 ? 0 : v, Math.abs(paso) < 0.01 ? 1 : 0);
     }
     add('line', { x1: m.l, x2: ancho - m.r, y1: y(0), y2: y(0), stroke: 'currentColor', 'stroke-opacity': '0.35' });
-    // eje X: un rótulo cada 5 días
+    // eje X: un rótulo cada 5, 3 o 1 días según el período
     const gX = add('g', { class: 'eje' });
-    for (let i = 0; i < dif.length; i += 24 * 5) {
+    const cadaDias = dias >= 30 ? 5 : (dias >= 15 ? 3 : 1);
+    for (let i = 0; i < dif.length; i += 24 * cadaDias) {
       const fecha = new Date((desde + i) * 3600000);
       const t = add('text', { x: x(i), y: alto - 6, 'text-anchor': 'middle' }, gX);
       t.textContent = `${fecha.getUTCDate()}/${fecha.getUTCMonth() + 1}`;
@@ -352,6 +362,9 @@
       tip.style.top = (ev.clientY - cajaR.top - 10) + 'px';
     });
     svg.addEventListener('pointerleave', () => { tip.hidden = true; guia.setAttribute('stroke-opacity', 0); });
+  }
+  function marcarRango() {
+    for (const b of document.querySelectorAll('.rango button')) b.setAttribute('aria-pressed', String(+b.dataset.dias === est.rangoDias));
   }
   function niceStep(raw) {
     const exp = Math.pow(10, Math.floor(Math.log10(Math.abs(raw) || 1)));
@@ -419,6 +432,20 @@
       $(id).addEventListener('change', () => { guardarLocal('ah_filtros', leerFiltrosGuardables()); dibujarTabla(); if (est.sel) refrescarDetalle(); });
     }
     $('#f-buscar').addEventListener('input', dibujarTabla);
+    $('#f-monto').addEventListener('change', () => {
+      const otro = $('#f-monto').value === 'otro';
+      $('#f-monto-otro').hidden = !otro;
+      if (otro) $('#f-monto-otro').focus();
+    });
+    $('#f-monto-otro').addEventListener('input', () => { guardarLocal('ah_filtros', leerFiltrosGuardables()); dibujarTabla(); if (est.sel) refrescarDetalle(); });
+    for (const b of document.querySelectorAll('.rango button')) {
+      b.addEventListener('click', () => {
+        est.rangoDias = +b.dataset.dias;
+        guardarLocal('ah_rango', est.rangoDias);
+        marcarRango();
+        if (est.grafico && !$('#detalle').hidden) dibujarGrafico(...est.grafico);
+      });
+    }
     for (const th of document.querySelectorAll('#tabla th[data-orden]')) {
       th.addEventListener('click', () => {
         const col = th.dataset.orden;
@@ -435,7 +462,7 @@
     dibujarCostos(f);
   }
   function leerFiltrosGuardables() {
-    return { monto: $('#f-monto').value, plazo: $('#f-plazo').value, vol: $('#f-vol').value, estab: $('#f-estab').value, soloDex: $('#f-solodex').checked };
+    return { monto: $('#f-monto').value, montoOtro: $('#f-monto-otro').value, plazo: $('#f-plazo').value, vol: $('#f-vol').value, estab: $('#f-estab').value, soloDex: $('#f-solodex').checked };
   }
   function aplicarFiltrosGuardados() {
     const g = leerLocal('ah_filtros', null);
@@ -444,6 +471,8 @@
       if (g[k] !== undefined && [...$(id).options].some((o) => o.value === String(g[k]))) $(id).value = g[k];
     }
     $('#f-solodex').checked = !!g.soloDex;
+    if (g.montoOtro) $('#f-monto-otro').value = g.montoOtro;
+    $('#f-monto-otro').hidden = $('#f-monto').value !== 'otro';
   }
 
   function iniciarTema() {
@@ -496,6 +525,7 @@
     }
     const sel = $('#f-monto');
     for (const mto of est.datos.montos) sel.append(el('option', { value: mto, text: `${usd(mto)} USD` }));
+    sel.append(el('option', { value: 'otro', text: 'Otro monto…' }));
     sel.value = String(est.datos.montos[0]);
     aplicarFiltrosGuardados();
     $('#pie-fuente').textContent = `Datos de las API públicas de cada exchange · ${new Date(est.datos.generado).toLocaleString('es-AR')}`;

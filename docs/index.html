@@ -39,7 +39,10 @@
 
   <section class="controles" aria-label="Filtros">
     <label>Monto por pata (USD)
-      <select id="f-monto"></select>
+      <span class="monto">
+        <select id="f-monto"></select>
+        <input id="f-monto-otro" type="number" min="1" step="any" inputmode="decimal" placeholder="Ej.: 250" aria-label="Monto personalizado en USD" hidden>
+      </span>
     </label>
     <label>Días que pensás mantenerla
       <select id="f-plazo">
@@ -110,7 +113,14 @@
     </div>
     <div class="det-grid">
       <div>
-        <h3>Diferencia de funding, últimos 30 días</h3>
+        <div class="graf-cabeza">
+          <h3 id="det-titulo-grafico">Diferencia de funding, últimos 30 días</h3>
+          <div class="rango" role="group" aria-label="Período del gráfico">
+            <button type="button" data-dias="30">30 d</button>
+            <button type="button" data-dias="15">15 d</button>
+            <button type="button" data-dias="7">7 d</button>
+          </div>
+        </div>
         <div class="grafico" id="det-grafico"></div>
         <p class="nota" id="det-nota-grafico"></p>
       </div>
