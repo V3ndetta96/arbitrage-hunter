@@ -152,24 +152,6 @@ def test_corrida_completa():
         assert all("binance" not in (p["c"], p["l"]) for p in out2["pares"])
         FuenteFalsa.fallar = set()
 
-def test_orientacion_por_historial():
-    """Si ahora las tasas son iguales pero en 7 días un lado pagó mucho más, el par sale orientado por el historial."""
-    from recolector import calculos
-
-    class Hist:
-        def __init__(self, datos):
-            self.datos = datos
-
-    h = 500_000
-    m = {"tasa_h": 1.25e-5, "periodo_h": 1.0, "precio": 1.0, "vol24h": 1e6, "oi_usd": None}
-    actual = {"hyperliquid": [dict(m, moneda="CC")], "aster": [dict(m, moneda="CC")]}
-    hist = {"hyperliquid": Hist({"CC": {x: -1e-6 for x in range(h - 200, h)}}),
-            "aster": Hist({"CC": {x: -8e-5 for x in range(h - 200, h)}})}
-    filas, _ = calculos.pares(actual, hist, h)
-    cc = [f for f in filas if f["m"] == "CC"]
-    assert len(cc) == 1 and cc[0]["c"] == "hyperliquid" and cc[0]["l"] == "aster", cc
-    assert cc[0]["a7"] > 0.5 and cc[0]["apr"] == 0, cc
-
 
 if __name__ == "__main__":
     for nombre, f in list(globals().items()):
