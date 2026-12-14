@@ -94,6 +94,14 @@ def pares(mercados, historiales, hora_actual):
             if hc and hl:
                 a7, e7, n7 = _estadistica(hc, hl, moneda, hora_actual - 168, hora_actual)
                 a30, e30, n30 = _estadistica(hc, hl, moneda, hora_actual - 720, hora_actual)
+                # Si la tasa de este momento y el historial de 7 días apuntan a lados opuestos, manda el
+                # historial: es lo que se cobra en el tiempo (antes el par desaparecía de la tabla).
+                if a7 is not None and n7 >= 72 and a7 < 0:
+                    corto, largo = largo, corto
+                    mc, ml, hc, hl = ml, mc, hl, hc
+                    apr = -apr
+                    a7, e7, n7 = _estadistica(hc, hl, moneda, hora_actual - 168, hora_actual)
+                    a30, e30, n30 = _estadistica(hc, hl, moneda, hora_actual - 720, hora_actual)
             if apr < config.APR_MIN_GUARDAR and (a7 is None or a7 < config.APR_MIN_GUARDAR):
                 continue
             dp = None
