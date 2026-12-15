@@ -21,7 +21,8 @@ from recolector import config  # noqa: E402
 from recolector.fuentes import crear_fuente  # noqa: E402
 from recolector.historial import Historial, hora_de  # noqa: E402
 
-EXCHANGES = os.environ.get("EXCHANGES", "hyperliquid,aster,grvt,pacifica").split(",")
+TODOS = ["hyperliquid", "aster", "grvt", "pacifica"]                 # para saber qué monedas están en 2 o más
+EXCHANGES = os.environ.get("EXCHANGES", ",".join(TODOS)).split(",")  # los que se descargan en esta corrida
 DESDE = int(datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
 HORA_MS = 3_600_000
 SALIDA = Path(__file__).resolve().parent / "salida"
@@ -96,7 +97,7 @@ def volumen_diario(fuente, simbolo, mult):
 def main():
     SALIDA.mkdir(parents=True, exist_ok=True)
     fuentes, mercados = {}, {}
-    for clave in EXCHANGES:
+    for clave in TODOS:
         try:
             f = crear_fuente(clave)
             ms = f.mercados()
@@ -113,6 +114,8 @@ def main():
     log(len(monedas), "monedas en 2 o más exchanges")
 
     for clave, f in fuentes.items():
+        if clave not in EXCHANGES:
+            continue
         h = Historial(clave)
         vols = {}
         lista = sorted(m for m in mercados[clave] if m in monedas)
