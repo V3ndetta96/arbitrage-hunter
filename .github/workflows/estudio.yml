@@ -26,6 +26,8 @@ jobs:
         run: pip install -r requirements.txt
       - name: Descargar historial (ene-dic 2026)
         run: python estudio/backfill.py
+        env:
+          EXCHANGES: hyperliquid
       - name: Guardar resultados en esta rama
         run: |
           git config user.name "github-actions[bot]"

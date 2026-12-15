@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -20,7 +21,7 @@ from recolector import config  # noqa: E402
 from recolector.fuentes import crear_fuente  # noqa: E402
 from recolector.historial import Historial, hora_de  # noqa: E402
 
-EXCHANGES = ["hyperliquid", "aster", "grvt", "pacifica"]
+EXCHANGES = os.environ.get("EXCHANGES", "hyperliquid,aster,grvt,pacifica").split(",")
 DESDE = int(datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
 HORA_MS = 3_600_000
 SALIDA = Path(__file__).resolve().parent / "salida"
@@ -42,15 +43,18 @@ def historial_completo(fuente, simbolo, periodo_h):
     ex = fuente.ex
     res, desde, fin = [], DESDE, int(time.time() * 1000)
     for _ in range(400):
-        try:
-            filas = ex.fetch_funding_rate_history(simbolo, desde)
-        except Exception as e:  # noqa: BLE001
-            log("  error", simbolo, type(e).__name__, str(e)[:120])
-            time.sleep(5)
+        filas = None
+        for intento in range(8):      # si el exchange limita los pedidos, esperar cada vez más y reintentar
             try:
                 filas = ex.fetch_funding_rate_history(simbolo, desde)
-            except Exception:  # noqa: BLE001
                 break
+            except Exception as e:  # noqa: BLE001
+                espera = min(120, 10 * 2 ** intento)
+                log("  error", simbolo, type(e).__name__, f"reintento en {espera} s")
+                time.sleep(espera)
+        if filas is None:
+            log("  ABANDONO", simbolo, "desde", desde)
+            break
         nuevos = [(int(f["timestamp"]), float(f["fundingRate"])) for f in filas
                   if f.get("timestamp") and f.get("fundingRate") is not None and int(f["timestamp"]) >= desde]
         if not nuevos:
@@ -119,7 +123,7 @@ def main():
             v = volumen_diario(f, m["simbolo"], m.get("mult", 1))
             return moneda, filas, v
 
-        hilos = 2 if clave == "hyperliquid" else 4
+        hilos = 1 if clave == "hyperliquid" else 4
         with ThreadPoolExecutor(hilos) as pool:
             for i, (moneda, filas, v) in enumerate(pool.map(uno, lista), 1):
                 if filas:
